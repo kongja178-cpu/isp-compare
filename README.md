@@ -10,8 +10,8 @@ Runs on **Windows, macOS and Android (Termux)**, plus Linux. No admin/root neede
 
 ## Download (Windows)
 The `.exe` is **Windows-only** (Windows 10/11, 64-bit). It does not run on macOS, Linux or Android; there, run from source (see below).
-Get **ISP Compare.exe** and `SHA256SUMS.txt` from the [latest Release](../../releases/latest). No Python needed.
-Verify before running: `certutil -hashfile "ISP Compare.exe" SHA256` must match `SHA256SUMS.txt`.
+Get **ISP.Compare.exe** and `SHA256SUMS.txt` from the [latest Release](../../releases/latest). No Python needed.
+Verify before running: `certutil -hashfile ISP.Compare.exe SHA256` must match `SHA256SUMS.txt`.
 The exe is **not code-signed**, so SmartScreen may warn: *More info -> Run anyway*.
 Results are saved locally in `%LOCALAPPDATA%\ISP Compare\`; nothing is uploaded.
 This repository is published **read-only**: source is for reading and auditing; issues and pull requests are not accepted. Security reports: see `SECURITY.md`.
