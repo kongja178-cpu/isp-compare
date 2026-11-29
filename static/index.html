@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ISP Compare</title>
+<style>
+:root {
+  --bg: #f6f7f9; --card: #fff; --fg: #1d2330; --muted: #6b7385; --line: #e2e5eb;
+  --accent: #2f6fde; --good: #1f9d55; --bad: #d64545; --warn: #c98a0a;
+  --c-dns: #8e6ad8; --c-tcp: #2f8fde; --c-tls: #20a39e; --c-ttfb: #e0a526; --c-dl: #8a93a6;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #14171d; --card: #1c2028; --fg: #e4e7ee; --muted: #8e96a8; --line: #2c323d;
+          --accent: #5b8ff0; --good: #3cc47c; --bad: #ef6b6b; --warn: #e7b03c; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); }
+header { display: flex; align-items: center; gap: 24px; padding: 12px 24px; background: var(--card); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+header h1 { font-size: 17px; margin: 0; }
+nav button { background: none; border: 0; padding: 8px 12px; font: inherit; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+nav button.active { color: var(--fg); border-bottom-color: var(--accent); font-weight: 600; }
+main { padding: 20px 24px; max-width: 1500px; margin: 0 auto; }
+section[hidden] { display: none; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+.card h2 { font-size: 15px; margin: 0 0 12px; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
+label { display: block; color: var(--muted); font-size: 12px; margin: 8px 0 4px; }
+input[type=text], input[type=number], textarea, select { width: 100%; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); font: inherit; }
+textarea { min-height: 180px; font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.row > * { flex: 0 0 auto; }
+button.btn { padding: 7px 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--fg); font: inherit; cursor: pointer; }
+a.btn { text-decoration: none; display: inline-block; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+button.danger { color: var(--bad); }
+button:disabled { opacity: .5; cursor: default; }
+.link-row { display: grid; grid-template-columns: 24px 1.2fr 1fr 1.4fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.mono { font-family: ui-monospace, Consolas, monospace; }
+.tbl-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; position: sticky; top: 0; background: var(--card); }
+th.l, td.l { text-align: left; }
+tr.click { cursor: pointer; }
+tr.click:hover td, tr.sel td { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+td.best { color: var(--good); font-weight: 600; }
+td.worst { color: var(--bad); font-weight: 600; }
+.pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; background: var(--bg); border: 1px solid var(--line); }
+.pill.done { color: var(--good); } .pill.running { color: var(--accent); } .pill.error, .pill.interrupted, .pill.cancelled { color: var(--bad); } .pill.partial { color: var(--warn); }
+.bar { height: 10px; background: var(--bg); border-radius: 5px; overflow: hidden; }
+.bar > div { height: 100%; background: var(--accent); transition: width .3s; }
+.log { font-family: ui-monospace, Consolas, monospace; font-size: 12px; max-height: 180px; overflow: auto; background: var(--bg); padding: 8px; border-radius: 6px; white-space: pre-wrap; }
+.phase { display: flex; height: 22px; border-radius: 4px; overflow: hidden; min-width: 2px; }
+.phase > div { height: 100%; }
+.legend span { display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; font-size: 12px; color: var(--muted); }
+.legend i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.flag { color: var(--warn); font-weight: 600; font-size: 11px; }
+.flag.loss { color: var(--bad); }
+.paths { display: grid; grid-template-columns: repeat(auto-fit, minmax(480px, 1fr)); gap: 16px; }
+.empty { padding: 30px; text-align: center; color: var(--muted); }
+svg text { fill: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>ISP Compare <span class="pill" id="platform" style="font-weight:400"></span></h1>
+  <nav>
+    <button data-tab="new" class="active">New test</button>
+    <button data-tab="runs">Runs</button>
+    <button data-tab="compare">Compare</button>
+    <button data-tab="mtr">Live MTR</button>
+    <button data-tab="trend">Trend</button>
+  </nav>
+  <button class="btn" id="quit" style="margin-left:auto" title="stop ISP Compare">Quit</button>
+</header>
+<main>
+
+<section id="tab-new">
+  <div class="grid2">
+    <div class="card">
+      <h2>1 · Links (ISPs)</h2>
+      <div class="muted small">Tick every connected uplink to test them side by side (e.g. office Wi-Fi + phone tether at the same time). Traffic for each is forced out its own interface by binding to its IP.</div>
+      <div id="iface-list"></div>
+      <div class="link-row">
+        <input type="checkbox" id="default-route">
+        <div><b>OS default route</b><div class="muted small">sequential mode: test whatever link is active now</div></div>
+        <input type="text" id="default-label" placeholder="label, e.g. Tether-Telkomsel">
+        <div></div>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn" id="refresh-ifaces">Refresh interfaces</button></div>
+    </div>
+    <div class="card">
+      <h2>2 · Targets (apps / URLs)</h2>
+      <div class="row">
+        <select id="saved-lists" style="width:auto"><option value="">Load saved list…</option></select>
+        <button class="btn" id="save-list">Save list as…</button>
+      </div>
+      <label>One per line — URL or hostname (https:// assumed)</label>
+      <textarea id="targets" placeholder="https://mail.google.com/&#10;https://app.slack.com/&#10;zoom.us&#10;https://yourcompany.atlassian.net/"></textarea>
+    </div>
+  </div>
+  <div class="card">
+    <h2>3 · Run</h2>
+    <div class="row">
+      <div style="flex:1 1 260px"><label>Run name</label><input type="text" id="run-name" placeholder="e.g. Lt5 office vs tether 10:00"></div>
+      <div style="flex:2 1 320px"><label>Notes</label><input type="text" id="run-notes" placeholder="complaint ticket, location, who reported…"></div>
+    </div>
+    <div class="row" style="margin-top:6px">
+      <div><label>Page loads</label><input type="number" id="s-page" min="1" max="10" style="width:90px" title="real-browser loads per target per link"></div>
+      <div><label>Speed test s</label><input type="number" id="s-speed" min="3" max="30" style="width:90px" title="seconds per direction, per link"></div>
+      <div><label>HTTP repeats</label><input type="number" id="s-http" min="1" max="20" style="width:90px"></div>
+      <div><label>Ping count</label><input type="number" id="s-ping" min="1" max="100" style="width:90px"></div>
+      <div><label>MTR cycles</label><input type="number" id="s-mtr" min="1" max="100" style="width:90px"></div>
+      <div><label>Max hops</label><input type="number" id="s-hops" min="5" max="40" style="width:90px"></div>
+      <div><label>Checks</label>
+        <div class="row" id="checks"></div>
+      </div>
+    </div>
+    <div class="row" style="margin-top:10px;align-items:flex-end">
+      <div><label>Page load login session</label><select id="s-session" style="width:auto;min-width:180px"><option value="">none (logged out)</option></select></div>
+      <button class="btn" id="login-new">Log in…</button>
+      <button class="btn danger" id="login-del" title="delete the selected saved login">Delete</button>
+      <span id="session-info" class="muted small"></span>
+    </div>
+    <div id="login-box" hidden class="card" style="margin:10px 0 0;background:var(--bg)">
+      <div class="row">
+        <div><label>Session name</label><input type="text" id="login-name" placeholder="e.g. workday" style="width:160px"></div>
+        <div style="flex:1 1 320px"><label>Login URL (the app's start page)</label><input type="text" id="login-url" placeholder="https://wd3.myworkday.com/tiket/d/home.htm"></div>
+        <button class="btn primary" id="login-open">Open Chrome</button>
+        <button class="btn" id="login-done" disabled>Done — save login</button>
+      </div>
+      <div class="muted small" id="login-msg" style="margin-top:6px">A Chrome window opens: log in (SSO/MFA as usual) until you see the app, then click <b>Done</b> (or just close the window). Cookies are saved on this laptop in <span class="mono">data/sessions/</span>. Delete them when you're done. Log in again to add another app to the same session.</div>
+    </div>
+    <div class="row" style="margin-top:14px">
+      <button class="btn primary" id="start">Start test</button>
+      <button class="btn danger" id="cancel" hidden>Cancel</button>
+      <span id="start-msg" class="muted"></span>
+    </div>
+    <div id="live" hidden style="margin-top:14px">
+      <div class="row"><b id="live-title"></b><span id="live-count" class="muted"></span></div>
+      <div class="bar" style="margin:8px 0"><div id="live-bar" style="width:0"></div></div>
+      <div class="muted small" id="live-active"></div>
+      <div class="log" id="live-log"></div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-runs" hidden>
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <h2 style="margin:0">Saved runs</h2>
+      <div class="row">
+        <button class="btn danger" id="delete-selected" disabled>Delete selected runs</button>
+        <button class="btn primary" id="compare-selected" disabled>Compare selected links</button>
+      </div>
+    </div>
+    <div class="muted small" style="margin:6px 0 10px">Tick any links from any runs (e.g. an office run and a later tether run) and compare them. Tick runs in the first column to delete several at once.</div>
+    <div class="tbl-wrap"><table id="runs-tbl"></table></div>
+  </div>
+</section>
+
+<section id="tab-compare" hidden>
+  <div id="compare-body"><div class="card empty">Pick a run from <b>Runs</b>, or finish a test.</div></div>
+</section>
+
+<section id="tab-mtr" hidden>
+  <div class="card">
+    <h2>Live MTR</h2>
+    <div class="muted small">Continuous mtr (like WinMTR) to one or more targets over one or more links at the same time. Updates every second; Stop when done, Save to keep it as a run you can compare.</div>
+    <div class="row" style="margin-top:6px">
+      <div style="flex:2 1 320px"><label>Targets — one per line (URL, hostname or IP, max 20)</label><textarea id="lm-target" style="min-height:110px" placeholder="workday.com&#10;wd3.myworkday.com&#10;myworkday.com&#10;8.8.8.8"></textarea></div>
+      <div><label>Interval</label><select id="lm-interval" style="width:auto"><option value="0.5">0.5 s</option><option value="1" selected>1 s</option><option value="2">2 s</option><option value="5">5 s</option></select></div>
+      <div><label>Auto-stop after (min)</label><input type="number" id="lm-max" value="30" min="1" max="240" style="width:100px"></div>
+    </div>
+    <label>Links</label>
+    <div id="lm-links"></div>
+    <div class="row"><input type="text" id="lm-label" placeholder="label for default route, e.g. Tether-Telkomsel" style="max-width:320px"></div>
+    <div class="row" style="margin-top:12px">
+      <button class="btn primary" id="lm-start">Start MTR</button>
+      <button class="btn danger" id="lm-stop" disabled>Stop</button>
+      <input type="text" id="lm-name" placeholder="name when saving (optional)" style="max-width:280px">
+      <button class="btn" id="lm-save" disabled>Save as run</button>
+      <span id="lm-msg" class="muted"></span>
+    </div>
+  </div>
+  <div id="lm-out"></div>
+</section>
+
+<section id="tab-trend" hidden>
+  <div class="card">
+    <div class="row">
+      <div style="flex:1 1 400px"><label>Target</label><select id="trend-target"></select></div>
+      <div><label>Metric</label><select id="trend-metric">
+        <option value="total_ms">HTTP total ms</option><option value="ttfb_ms">TTFB ms</option>
+        <option value="tcp_ms">TCP connect ms</option><option value="ping_ms">Ping avg ms</option>
+        <option value="loss_pct">Ping loss %</option></select></div>
+    </div>
+    <div id="trend-chart" style="margin-top:14px"></div>
+    <div class="tbl-wrap"><table id="trend-tbl"></table></div>
+  </div>
+</section>
+
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

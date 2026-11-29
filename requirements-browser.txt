@@ -1,0 +1,3 @@
+# Page-load check + login window (Windows / macOS). Uses the installed Chrome or Edge,
+# no browser download. Not available on Android/Termux.
+playwright>=1.58
