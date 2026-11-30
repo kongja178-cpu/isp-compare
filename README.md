@@ -37,6 +37,10 @@ window, so they stop it with **Quit**. The app is unsigned: the first time, righ
 → Open (or run `xattr -dr com.apple.quarantine "ISP Compare.app"`). Data is saved in
 `~/Library/Application Support/ISP Compare/`.
 
+**Portable mode (Windows):** the exe needs no install. To also keep results next to it
+(USB stick, shared folder, no files left on the PC), create an empty file named
+`portable.txt` in the same folder as `ISP Compare.exe`. Results then go to `data\` beside the exe.
+
 Rebuild the Windows exe after code changes with `python build.py` (same pip line, on Windows).
 Page loads use the user's installed Chrome or Edge. Analyze with Claude needs the `claude` CLI,
 so it only works on an engineer's machine.

@@ -14,6 +14,10 @@ def data_dir():
         d = Path(os.environ["ISP_COMPARE_DATA"])
     elif not FROZEN:
         d = Path(__file__).resolve().parent / "data"
+    elif (Path(sys.executable).parent / "portable.txt").exists():
+        # portable mode: an empty portable.txt next to the exe keeps results
+        # in ./data beside it, so the app can run from a USB stick or shared folder
+        d = Path(sys.executable).parent / "data"
     elif sys.platform == "win32":
         d = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / APP_NAME
     elif sys.platform == "darwin":
