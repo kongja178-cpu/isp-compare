@@ -9,6 +9,8 @@ Runs on **Windows, macOS and Android (Termux)**, plus Linux. No admin/root neede
 ![ISP Compare](docs/screenshot.png)
 
 ## Download (Windows)
+Quick link: [download folder](download/README.md) · [latest release](../../releases/latest)
+
 The `.exe` is **Windows-only** (Windows 10/11, 64-bit). It does not run on macOS, Linux or Android; there, run from source (see below).
 Get **ISP.Compare.exe** and `SHA256SUMS.txt` from the [latest Release](../../releases/latest). No Python needed.
 Verify before running: `certutil -hashfile ISP.Compare.exe SHA256` must match `SHA256SUMS.txt`.
