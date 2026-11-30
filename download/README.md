@@ -4,9 +4,9 @@
 
 | File | What it is | Direct download |
 |:---:|:---:|:---:|
-| `ISP-Compare-Setup-0.2.0.exe` | Installer | [Download](https://github.com/kongja178-cpu/isp-compare/releases/download/v0.2.0/ISP-Compare-Setup-0.2.0.exe) |
-| `ISP-Compare-0.2.0-portable.exe` | No install, run anywhere | [Download](https://github.com/kongja178-cpu/isp-compare/releases/download/v0.2.0/ISP-Compare-0.2.0-portable.exe) |
-| `SHA256SUMS.txt` | Checksums to verify the files | [Download](https://github.com/kongja178-cpu/isp-compare/releases/download/v0.2.0/SHA256SUMS.txt) |
+| `ISP-Compare-Setup-0.2.1.exe` | Installer | [Download](https://github.com/kongja178-cpu/isp-compare/releases/download/v0.2.1/ISP-Compare-Setup-0.2.1.exe) |
+| `ISP-Compare-0.2.1-portable.exe` | No install, run anywhere | [Download](https://github.com/kongja178-cpu/isp-compare/releases/download/v0.2.1/ISP-Compare-0.2.1-portable.exe) |
+| `SHA256SUMS.txt` | Checksums to verify the files | [Download](https://github.com/kongja178-cpu/isp-compare/releases/download/v0.2.1/SHA256SUMS.txt) |
 
 All releases and notes: https://github.com/kongja178-cpu/isp-compare/releases
 

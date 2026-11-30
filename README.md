@@ -77,6 +77,9 @@ Give the Termux:API app the Location permission, or Android hides the SSID and B
 **Check a new machine** with `python doctor.py`. It prints what was detected and tries
 ping, MTR, DNS and HTTPS once. Send the output if something fails.
 
+**Tests** (no network needed): `pip install -r requirements-dev.txt`, then
+`python -m unittest discover -s tests`.
+
 ### What differs per OS
 
 | | Windows | macOS | Android (Termux) |
@@ -178,11 +181,15 @@ with a fixed number of cycles.
   tools/MCP, no saved session). It returns a verdict, the evidence and next steps
   in ~20–60 s. Results are saved per set of links, and older analyses are in the dropdown.
 - **MCP server** `mcp_server.py` (read-only, reads `data/results.db` directly so
-  the dashboard doesn't need to be running). Registered once with:
+  the dashboard doesn't need to be running). Install its dependency and register it once:
 
   ```
+  pip install -r requirements-mcp.txt
   claude mcp add -s user isp-compare -- python "<path>\mcp_server.py"
   ```
+  When you use the .exe, results are not in `data\`: set `ISP_COMPARE_DATA` to the exe's data
+  folder (`%LOCALAPPDATA%\ISP Compare`, or `data` next to the portable exe), e.g.
+  `claude mcp add -s user isp-compare -e ISP_COMPARE_DATA="%LOCALAPPDATA%\ISP Compare" -- python "<path>\mcp_server.py"`.
 
   Tools: `list_runs`, `get_run`, `compare_links`, `get_target_detail`,
   `get_trend`, `list_targets`, `get_saved_analyses`. Then just ask Claude Code,

@@ -28,6 +28,26 @@ def normalize_target(t):
     return t if u.path else t + "/"
 
 
+def check_target(t):
+    """normalize_target + reject what every probe would fail on (bad scheme/host/port)."""
+    raw = t.strip()
+    if not raw or len(raw) > 2000 or any(c.isspace() for c in raw):
+        raise ValueError(f"invalid target: {raw[:80]!r}")
+    n = normalize_target(raw)
+    u = urlsplit(n)
+    if u.scheme not in ("http", "https"):
+        raise ValueError(f"{raw}: only http:// or https:// targets")
+    if not u.hostname:
+        raise ValueError(f"{raw}: no host name")
+    try:
+        u.port
+    except ValueError:
+        raise ValueError(f"{raw}: port must be a number 1-65535") from None
+    if u.port == 0:
+        raise ValueError(f"{raw}: port must be a number 1-65535")
+    return n
+
+
 def os_resolve(host):
     """OS resolver (what the browser uses): on Windows it queries every interface's
     DNS incl. VPN adapters, so it can succeed where the link's own DNS is refused."""

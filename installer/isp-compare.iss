@@ -2,7 +2,7 @@
 ; Build: python build.py   then   ISCC installer\isp-compare.iss
 ; Expects dist\ISP Compare.exe (standard build). Output: dist\ISP.Compare.Setup.exe
 #define AppName "ISP Compare"
-#define AppVersion "0.2.0"
+#define AppVersion "0.2.1"
 
 [Setup]
 AppId={{6F1B7C52-3E0A-4C57-9B1D-5A2D8E4C7A10}

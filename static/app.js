@@ -8,7 +8,11 @@ const CHECKS = { page: "Page load (real browser)", http: "HTTP timing", dns: "DN
 async function api(path, opts = {}) {
   const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts,
     body: opts.body ? JSON.stringify(opts.body) : undefined });
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+  if (!r.ok) {
+    const e = new Error((await r.json().catch(() => ({}))).detail || r.statusText || `HTTP ${r.status}`);
+    e.status = r.status;
+    throw e;
+  }
   return r.json();
 }
 
@@ -74,11 +78,15 @@ async function loadSavedLists() {
   sel.onchange = () => { if (sel.value) $("#targets").value = lists[sel.value].join("\n"); };
 }
 $("#save-list").onclick = async () => {
-  const name = window.prompt ? prompt("Name for this target list:") : null;
   const targets = $("#targets").value.split("\n").map(s => s.trim()).filter(Boolean);
-  if (!name || !targets.length) return;
-  await api("/api/target-lists", { method: "POST", body: { name, targets } });
-  loadSavedLists();
+  if (!targets.length) return $("#start-msg").textContent = "Add targets first, then save them as a list.";
+  const name = window.prompt ? prompt("Name for this target list:") : null;
+  if (!name || !name.trim()) return;
+  try {
+    await api("/api/target-lists", { method: "POST", body: { name: name.trim(), targets } });
+    $("#start-msg").textContent = `Saved list "${name.trim()}".`;
+    loadSavedLists();
+  } catch (e) { $("#start-msg").textContent = "Could not save the list: " + e.message; }
 };
 
 async function initSettings() {
@@ -134,14 +142,17 @@ $("#login-open").onclick = async () => {
   $("#login-msg").textContent = "Chrome is open — log in, then click Done (or close the window).";
   clearInterval(loginTimer);
   loginTimer = setInterval(async () => {
-    const st = await loadSessions(name);
+    let st;
+    try { st = await loadSessions(name); }
+    catch (e) { st = { status: "error", error: "dashboard not reachable (" + e.message + ")" }; }
     if (st.status === "open") return;
     clearInterval(loginTimer);
     $("#login-done").disabled = true; $("#login-open").disabled = false;
     $("#login-msg").textContent = st.status === "saved" ? `Login "${name}" saved — selected for page loads.` : `Login failed: ${st.error}`;
   }, 1500);
 };
-$("#login-done").onclick = () => api("/api/sessions/login/done", { method: "POST" });
+$("#login-done").onclick = () => api("/api/sessions/login/done", { method: "POST" })
+  .catch(e => $("#login-msg").textContent = e.message);
 
 let pollTimer = null, currentRun = null;
 $("#start").onclick = async () => {
@@ -153,6 +164,15 @@ $("#start").onclick = async () => {
   const msg = $("#start-msg");
   if (!links.length) return msg.textContent = "Select at least one link.";
   if (!targets.length) return msg.textContent = "Add at least one target.";
+  const LIM = { "s-page": [1, 10, "Page loads"], "s-speed": [3, 60, "Speed test seconds"], "s-http": [1, 20, "HTTP repeats"],
+                "s-ping": [1, 100, "Ping count"], "s-mtr": [1, 100, "MTR cycles"], "s-hops": [1, 64, "Max hops"] };
+  for (const [id, [lo, hi, name]] of Object.entries(LIM)) {
+    const el = $("#" + id);
+    if (el.closest("[hidden]")) continue;
+    const v = el.value.trim() === "" ? NaN : +el.value;
+    if (!Number.isInteger(v) || v < lo || v > hi) { el.focus(); return msg.textContent = `${name} must be a whole number from ${lo} to ${hi}.`; }
+  }
+  if (!$$("#checks input:checked").length) return msg.textContent = "Tick at least one check.";
   const settings = {
     page_repeats: +$("#s-page").value,
     speed_seconds: +$("#s-speed").value,
@@ -169,14 +189,27 @@ $("#start").onclick = async () => {
     watchRun(id);
   } catch (e) { msg.textContent = e.message; }
 };
-$("#cancel").onclick = () => currentRun && api(`/api/runs/${currentRun}/cancel`, { method: "POST" });
+$("#cancel").onclick = () => currentRun && api(`/api/runs/${currentRun}/cancel`, { method: "POST" })
+  .then(() => $("#live-count").textContent += " · cancelling…").catch(e => $("#start-msg").textContent = e.message);
 
 function watchRun(id) {
   currentRun = id;
   $("#live").hidden = false; $("#cancel").hidden = false; $("#start").disabled = true;
   clearInterval(pollTimer);
+  let fails = 0;
+  const stopWatch = text => {
+    clearInterval(pollTimer); currentRun = null;
+    $("#cancel").hidden = true; $("#start").disabled = false;
+    $("#live-count").textContent = text;
+  };
   pollTimer = setInterval(async () => {
-    const run = await api(`/api/runs/${id}`);
+    let run;
+    try { run = await api(`/api/runs/${id}`); fails = 0; }
+    catch (e) {
+      if (e.status === 404) return stopWatch("run was deleted");
+      if (++fails >= 10) stopWatch("lost contact with the dashboard - is ISP Compare still running?");
+      return;
+    }
     const p = run.progress || { done: 0, total: 1, active: [], log: [] };
     $("#live-title").textContent = `#${id} ${run.name}`;
     $("#live-count").textContent = `${p.done}/${p.total} checks · ${run.status}`;
@@ -184,9 +217,9 @@ function watchRun(id) {
     $("#live-active").textContent = p.active.length ? "Testing: " + p.active.join(", ") : "";
     $("#live-log").textContent = p.log.join("\n");
     if (run.status !== "running") {
-      clearInterval(pollTimer);
+      clearInterval(pollTimer); currentRun = null;
       $("#cancel").hidden = true; $("#start").disabled = false;
-      openCompare(run.links.map(l => `${id}:${l.label}`));
+      if (run.links.length) openCompare(run.links.map(l => `${id}:${l.label}`));
     }
   }, 1000);
 }
@@ -215,14 +248,18 @@ async function loadRuns() {
         <a class="btn" href="/api/runs/${r.id}/export.csv" title="one row per link × target (summary)">CSV</a>
         <a class="btn" href="/api/runs/${r.id}/export-mtr.csv" title="one row per hop: full MTR tables">MTR CSV</a>
         <a class="btn" href="/api/runs/${r.id}/export.json" target="_blank">JSON</a>
-        <button class="btn danger" data-del="${r.id}">Delete</button></div></td>
+        <button class="btn danger" data-del="${r.id}" ${r.status === "running" ? 'disabled title="still running - cancel it first"' : ""}>Delete</button></div></td>
     </tr>`).join("");
   $$("[data-cmp]", tbl).forEach(b => b.onclick = () => {
     const r = runs.find(x => x.id == b.dataset.cmp);
     openCompare(r.links.map(l => `${r.id}:${l.label}`));
   });
   $$("[data-del]", tbl).forEach(b => b.onclick = async () => {
-    if (b.dataset.armed) { await api(`/api/runs/${b.dataset.del}`, { method: "DELETE" }); loadRuns(); }
+    if (b.dataset.armed) {
+      try { await api(`/api/runs/${b.dataset.del}`, { method: "DELETE" }); }
+      catch (e) { b.textContent = e.message; b.disabled = true; return; }
+      loadRuns();
+    }
     else { b.dataset.armed = 1; b.textContent = "Confirm delete"; }
   });
   const upd = () => $("#compare-selected").disabled = $$(".series:checked").length < 1;
@@ -245,8 +282,10 @@ $("#delete-selected").onclick = async () => {
     return;
   }
   b.disabled = true; b.textContent = "Deleting…";
-  for (const id of ids) await api(`/api/runs/${id}`, { method: "DELETE" });
-  loadRuns();
+  const failed = [];
+  for (const id of ids) { try { await api(`/api/runs/${id}`, { method: "DELETE" }); } catch (e) { failed.push(`#${id}: ${e.message}`); } }
+  await loadRuns();
+  if (failed.length) b.textContent = "Not deleted: " + failed.join("; ");
 };
 $("#compare-selected").onclick = () => openCompare($$(".series:checked").map(c => c.value));
 
@@ -255,6 +294,7 @@ let cmp = null, selTarget = null;
 
 async function openCompare(series) {
   showTab("compare");
+  if (!series.length) { cmp = null; $("#compare-body").innerHTML = `<div class="card empty">This run has no links to compare.</div>`; return; }
   const q = series.map(s => "series=" + encodeURIComponent(s)).join("&");
   cmp = await api("/api/compare?" + q);
   cmp.series.forEach((s, i) => s.color = SERIES_COLORS[i % SERIES_COLORS.length]);
@@ -577,20 +617,39 @@ $("#lm-start").onclick = async () => {
   msg.textContent = "";
   liveButtons(true);
   clearInterval(livePoll);
+  let fails = 0;
   livePoll = setInterval(async () => {
-    const s = await api(`/api/mtr/${liveId}`);
+    let s;
+    try { s = await api(`/api/mtr/${liveId}`); fails = 0; }
+    catch (e) {
+      if (e.status === 404 || ++fails >= 10) {
+        clearInterval(livePoll); liveId = null; liveButtons(false);
+        msg.textContent = e.status === 404 ? "This live MTR is gone (ISP Compare was restarted). Start it again." : "Lost contact with ISP Compare - is it still running?";
+      }
+      return;
+    }
     renderLive(s);
     if (!s.entries.some(e => e.running)) { clearInterval(livePoll); liveButtons(false); }
   }, 1000);
 };
-$("#lm-stop").onclick = async () => { if (liveId) await api(`/api/mtr/${liveId}/stop`, { method: "POST" }); };
+$("#lm-stop").onclick = async () => {
+  if (!liveId) return;
+  try { await api(`/api/mtr/${liveId}/stop`, { method: "POST" }); }
+  catch (e) { $("#lm-msg").textContent = e.message; clearInterval(livePoll); liveButtons(false); }
+};
 $("#lm-save").onclick = async () => {
   if (!liveId) return;
-  $("#lm-msg").textContent = "Saving…";
-  const { run_id } = await api(`/api/mtr/${liveId}/save`, { method: "POST",
-    body: { name: $("#lm-name").value, notes: "" } });
-  clearInterval(livePoll); liveButtons(false);
-  $("#lm-msg").innerHTML = `Saved as run #${run_id}. Compare it on the <b>Runs</b> tab.`;
+  const b = $("#lm-save");
+  b.disabled = true; $("#lm-msg").textContent = "Saving…";
+  try {
+    const { run_id } = await api(`/api/mtr/${liveId}/save`, { method: "POST",
+      body: { name: $("#lm-name").value, notes: "" } });
+    clearInterval(livePoll); liveId = null; liveButtons(false);
+    $("#lm-msg").innerHTML = `Saved as run #${run_id}. Compare it on the <b>Runs</b> tab.`;
+  } catch (e) {
+    $("#lm-msg").textContent = "Not saved: " + e.message;
+    if (e.status === 404) { clearInterval(livePoll); liveId = null; liveButtons(false); } else b.disabled = false;
+  }
 };
 
 function renderCompare() {
@@ -659,8 +718,10 @@ async function renderAnalysis() {
   show(a);
   if ($("#ai-hist")) $("#ai-hist").onchange = e => show(analyses[+e.target.value]);
   $("#ai-go").onclick = async () => {
-    const { id } = await api("/api/analyze", { method: "POST", body: { series: cmp.series.map(s => s.key) } });
-    pollAnalysis(id);
+    try {
+      const { id } = await api("/api/analyze", { method: "POST", body: { series: cmp.series.map(s => s.key) } });
+      pollAnalysis(id);
+    } catch (e) { $("#ai-text").innerHTML = `<div class="worst">Could not start the analysis: ${esc(e.message)}</div>`; }
   };
   if (running) pollAnalysis(a.id);
 }
@@ -668,8 +729,14 @@ async function renderAnalysis() {
 function pollAnalysis(id) {
   clearInterval(aiPoll);
   renderAnalysisShell();
+  let fails = 0;
   aiPoll = setInterval(async () => {
-    const a = await api(`/api/analyze/${id}`);
+    let a;
+    try { a = await api(`/api/analyze/${id}`); fails = 0; }
+    catch (e) {
+      if (++fails >= 10 || e.status === 404) { clearInterval(aiPoll); const t = $("#ai-text"); if (t) t.innerHTML = `<div class="worst">Lost the analysis: ${esc(e.message)}</div>`; }
+      return;
+    }
     if (a.status !== "running") { clearInterval(aiPoll); renderAnalysis(); }
   }, 2000);
 }

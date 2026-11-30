@@ -27,6 +27,43 @@ DEFAULTS = {
     "speed_max_mb": 200,   # per direction, caps data use on metered tethering
 }
 
+# allowed range per numeric setting (empty / 0 / negative values would crash the probes)
+LIMITS = {
+    "page_repeats": (1, 10, "Page loads"), "http_repeats": (1, 20, "HTTP repeats"),
+    "ping_count": (1, 100, "Ping count"), "gateway_ping_count": (1, 100, "Gateway ping count"),
+    "tcp_count": (1, 50, "TCP ping count"), "mtr_cycles": (1, 100, "MTR cycles"),
+    "max_hops": (1, 64, "Max hops"), "workers_per_link": (1, 8, "Workers per link"),
+    "speed_seconds": (3, 60, "Speed test seconds"), "speed_streams": (1, 16, "Speed test streams"),
+    "speed_max_mb": (1, 2000, "Speed test MB cap"),
+}
+
+
+def clean_settings(raw):
+    """Defaults + the user's settings, validated. Raises ValueError with a readable message."""
+    if not isinstance(raw, dict):
+        raise ValueError("settings must be an object")
+    s = dict(DEFAULTS)
+    for k, v in raw.items():
+        if k in LIMITS:
+            lo, hi, name = LIMITS[k]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or v != int(v) or not lo <= v <= hi:
+                raise ValueError(f"{name} must be a whole number from {lo} to {hi}")
+            s[k] = int(v)
+        elif k == "checks":
+            if not isinstance(v, list) or not v or any(c not in DEFAULTS["checks"] for c in v):
+                raise ValueError("tick at least one check")
+            s[k] = list(dict.fromkeys(v))
+        elif k == "page_session":
+            if not isinstance(v, str):
+                raise ValueError("invalid login session")
+            if v:
+                from probes import login_session
+                login_session.path(v)  # validates the name
+            s[k] = v
+        # unknown keys are ignored
+    return s
+
+
 _speed_lock = threading.Lock()   # one link saturated at a time
 progress = {}  # run_id -> {"total", "done", "active": set, "log": [], "cancel": bool}
 
@@ -188,8 +225,10 @@ def _run_link(run_id, link, targets, s):
 
 
 def start(name, notes, targets, link_list, settings=None):
-    s = {**DEFAULTS, **(settings or {})}
-    targets = list(dict.fromkeys(http_probe.normalize_target(t) for t in targets if t.strip()))
+    s = clean_settings(settings or {})
+    targets = list(dict.fromkeys(http_probe.check_target(t) for t in targets if t.strip()))
+    if not targets:
+        raise ValueError("add at least one target")
     run_id = db.create_run(name, notes, s, targets)
     per_target = [c for c in s["checks"] if c != "speed"]
     progress[run_id] = {"total": len(link_list) * (len(targets) * len(per_target) + ("speed" in s["checks"])),
@@ -225,6 +264,11 @@ def start(name, notes, targets, link_list, settings=None):
 
     threading.Thread(target=go, daemon=True).start()
     return run_id
+
+
+def is_running(run_id):
+    p = progress.get(run_id)
+    return bool(p) and "status" not in p
 
 
 def status(run_id):

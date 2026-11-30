@@ -1,0 +1,3 @@
+# Only for the tests (FastAPI TestClient)
+-r requirements.txt
+httpx==0.29.0

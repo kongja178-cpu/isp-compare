@@ -151,6 +151,7 @@ class LiveMtr:
             self.error = f"{type(e).__name__}: {e}"
         finally:
             self._stop.set()
+            self.mtr.close()  # auto-stop (max_seconds) must free the per-hop probe threads too
 
     @property
     def running(self):

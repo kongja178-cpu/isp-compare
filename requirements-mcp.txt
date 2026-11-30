@@ -1,0 +1,2 @@
+# Only for mcp_server.py (Claude Code MCP). mcp 2.x renamed FastMCP, so stay on 1.x.
+mcp==1.30.0

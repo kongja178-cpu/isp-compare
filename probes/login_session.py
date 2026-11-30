@@ -24,7 +24,7 @@ _lock = threading.Lock()
 
 
 def path(name):
-    if not name or not NAME_RE.match(name):
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         raise ValueError("session name: letters, digits, - and _ only (max 40)")
     return DIR / f"{name}.json"
 
@@ -70,9 +70,9 @@ def start_login(name, url):
 
 
 def _login(p, url):
-    from playwright.sync_api import sync_playwright
     saved = None
     try:
+        from playwright.sync_api import sync_playwright  # inside try: a missing module must not leave status "open"
         with sync_playwright() as pw:
             args = ["--no-first-run"]
             try:
@@ -80,7 +80,10 @@ def _login(p, url):
             except Exception:
                 browser = pw.chromium.launch(channel="msedge", headless=False, args=args)
             ctx = browser.new_context(storage_state=str(p) if p.exists() else None, no_viewport=True)
-            ctx.new_page().goto(url, timeout=60000)
+            try:
+                ctx.new_page().goto(url, timeout=60000)
+            except Exception:
+                pass  # slow IdP / aborted SSO redirect: keep the window open, the user can still log in
             end = time.time() + MAX_LOGIN_S
             # Snapshot the state every second: the user may just close the window when done.
             while not _state["done"] and time.time() < end:

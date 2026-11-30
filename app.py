@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -27,11 +27,53 @@ import summary
 from probes import http_probe, login_session
 from probes import mtr as probes_mtr
 
-HOST, PORT = "127.0.0.1", int(os.environ.get("ISP_COMPARE_PORT", 8088))
+def _port():
+    v = os.environ.get("ISP_COMPARE_PORT", "8088")
+    try:
+        n = int(v)
+        if 1 <= n <= 65535:
+            return n
+    except ValueError:
+        pass
+    print(f"ISP_COMPARE_PORT={v!r} is not a valid port - using 8088")
+    return 8088
+
+
+HOST, PORT = "127.0.0.1", _port()
 STATIC = Path(__file__).parent / "static"
 
-app = FastAPI(title="ISP Compare")
+app = FastAPI(title="ISP Compare", docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}"}
+ALLOWED_ORIGINS = {f"http://{h}" for h in ALLOWED_HOSTS}
+SECURITY_HEADERS = {
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+                               "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+}
+
+
+@app.middleware("http")
+async def local_only(request: Request, call_next):
+    """The dashboard is for this laptop only. Reject other Host headers (DNS rebinding) and
+    state-changing requests that don't come from the dashboard page itself (CSRF from any
+    website the user has open)."""
+    if request.headers.get("host", "") not in ALLOWED_HOSTS:
+        return PlainTextResponse("Forbidden host", status_code=403)
+    if request.method not in ("GET", "HEAD", "OPTIONS"):
+        origin = request.headers.get("origin")
+        if not origin:
+            ref = urlsplit(request.headers.get("referer", ""))
+            origin = f"{ref.scheme}://{ref.netloc}" if ref.netloc else ""
+        if origin not in ALLOWED_ORIGINS:
+            return PlainTextResponse("Forbidden origin", status_code=403)
+    resp = await call_next(request)
+    for k, v in SECURITY_HEADERS.items():
+        resp.headers.setdefault(k, v)
+    return resp
 
 
 class LinkIn(BaseModel):
@@ -140,9 +182,21 @@ def create_run(body: RunIn):
     labels = [l.label for l in body.links]
     if len(set(labels)) != len(labels):
         raise HTTPException(400, "link labels must be unique")
+    if len(body.name) > 200 or len(body.notes) > 5000 or len(body.targets) > 200:
+        raise HTTPException(400, "name, notes or target list too long")
+    try:
+        settings = runner.clean_settings(body.settings)
+        for t in body.targets:
+            if t.strip():
+                http_probe.check_target(t)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     _check_link_ips(body.links)
-    run_id = runner.start(body.name, body.notes, body.targets,
-                          [l.model_dump() for l in body.links], body.settings)
+    try:
+        run_id = runner.start(body.name, body.notes, body.targets,
+                              [l.model_dump() for l in body.links], settings)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return {"id": run_id}
 
 
@@ -169,6 +223,8 @@ def cancel_run(run_id: int):
 
 @app.delete("/api/runs/{run_id}")
 def delete_run(run_id: int):
+    if runner.is_running(run_id):
+        raise HTTPException(409, "this run is still running - cancel it first")
     db.delete_run(run_id)
     return {"ok": True}
 
@@ -176,7 +232,15 @@ def delete_run(run_id: int):
 @app.get("/api/compare")
 def compare(series: list[str] = Query(...)):
     """series = ["<run_id>:<link label>", ...]; returns results grouped by target."""
+    _check_series(series)
     return summary.compare(series)
+
+
+def _check_series(series):
+    for s in series:
+        rid, sep, label = s.partition(":")
+        if not sep or not rid.isdigit() or not label:
+            raise HTTPException(400, f"bad series {s[:60]!r} (expected <run id>:<link label>)")
 
 
 class AnalyzeIn(BaseModel):
@@ -219,6 +283,9 @@ def _run_claude(aid, series):
 
 @app.post("/api/analyze")
 def analyze(body: AnalyzeIn):
+    if not body.series:
+        raise HTTPException(400, "nothing to analyze")
+    _check_series(body.series)
     aid = db.create_analysis(body.series)
     threading.Thread(target=_run_claude, args=(aid, body.series), daemon=True).start()
     return {"id": aid}
@@ -234,6 +301,7 @@ def get_analysis(aid: int):
 
 @app.get("/api/analyses")
 def list_analyses(series: list[str] = Query(...)):
+    _check_series(series)
     return db.analyses_for_series(series)
 
 
@@ -263,6 +331,18 @@ def trend(target: str):
 live_mtr = {}  # session id -> {"targets", "entries": [one per target x link], "created_at"}
 _mtr_ids = itertools.count(1)
 MAX_LIVE_TARGETS = 20
+KEEP_LIVE_SESSIONS = 5   # finished sessions kept in memory (for a late Save)
+
+
+def _prune_live():
+    """Forget old finished sessions so their probe threads/memory don't pile up."""
+    done = [sid for sid, s in live_mtr.items()
+            if not any(e["mtr"] and e["mtr"].running for e in s["entries"])]
+    for sid in done[:-KEEP_LIVE_SESSIONS] if len(done) > KEEP_LIVE_SESSIONS else []:
+        for e in live_mtr[sid]["entries"]:
+            if e["mtr"]:
+                e["mtr"].stop()
+        del live_mtr[sid]
 
 
 class LiveMtrIn(BaseModel):
@@ -281,8 +361,15 @@ class SaveMtrIn(BaseModel):
 def start_live_mtr(body: LiveMtrIn):
     if not body.links:
         raise HTTPException(400, "pick at least one link")
+    if not 0.2 <= body.interval <= 60:
+        raise HTTPException(400, "interval must be 0.2-60 s")
+    if not 1 <= body.max_minutes <= 1440:
+        raise HTTPException(400, "auto-stop must be 1-1440 minutes")
     _check_link_ips(body.links)
-    targets = list(dict.fromkeys(http_probe.normalize_target(t) for t in body.targets if t.strip()))
+    try:
+        targets = list(dict.fromkeys(http_probe.check_target(t) for t in body.targets if t.strip()))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     if not targets:
         raise HTTPException(400, "enter at least one target")
     if len(targets) > MAX_LIVE_TARGETS:
@@ -305,6 +392,7 @@ def start_live_mtr(body: LiveMtrIn):
             sess["entries"].append(entry)
     sid = next(_mtr_ids)
     live_mtr[sid] = sess
+    _prune_live()
     return {"id": sid}
 
 
@@ -337,6 +425,9 @@ def stop_live_mtr(sid: int):
 def save_live_mtr(sid: int, body: SaveMtrIn):
     """Stop and store as a normal run (check = mtr) so it shows in Runs/Compare/MCP."""
     sess = _mtr_session(sid)
+    if sess.get("saved_run"):
+        raise HTTPException(409, f"already saved as run #{sess['saved_run']}")
+    sess["saved_run"] = "(saving)"  # block a double click while saving
     stop_live_mtr(sid)
     first = urlsplit(sess["targets"][0]).hostname
     name = body.name or f"Live MTR {first}" + (f" +{len(sess['targets']) - 1}" if len(sess["targets"]) > 1 else "")
@@ -349,6 +440,7 @@ def save_live_mtr(sid: int, body: SaveMtrIn):
         data = e["mtr"].snapshot(final=True) if e["mtr"] else {"error": e["error"]}
         db.save_result(run_id, e["label"], e["target"], "mtr", data)
     db.finish_run(run_id)
+    sess["saved_run"] = run_id
     return {"run_id": run_id}
 
 
@@ -359,7 +451,10 @@ def get_target_lists():
 
 @app.post("/api/target-lists")
 def save_target_list(body: TargetListIn):
-    db.save_target_list(body.name, body.targets)
+    name = body.name.strip()
+    if not name or len(name) > 80 or len(body.targets) > 200:
+        raise HTTPException(400, "list name 1-80 characters, max 200 targets")
+    db.save_target_list(name, [t.strip() for t in body.targets if t.strip()])
     return {"ok": True}
 
 
@@ -411,12 +506,20 @@ def export_csv(run_id: int):
     return _csv(list(rows.values()), f"isp-compare-run{run_id}.csv")
 
 
+def _cell(v):
+    """Text from remote servers (cert issuer, rDNS, redirect URL) must not run as a
+    spreadsheet formula when the CSV is opened in Excel."""
+    if isinstance(v, str) and v[:1] in ("=", "+", "-", "@", "\t", "\r"):
+        return "'" + v
+    return v
+
+
 def _csv(rows, filename):
     fields = list(dict.fromkeys(k for r in rows for k in r))
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=fields)
     w.writeheader()
-    w.writerows(rows)
+    w.writerows([{k: _cell(v) for k, v in r.items()} for r in rows])
     # BOM so Excel/LibreOffice open UTF-8 (en dash in labels, →) correctly
     return PlainTextResponse("﻿" + buf.getvalue(), media_type="text/csv", headers={
         "Content-Disposition": f'attachment; filename="{filename}"'})
@@ -450,7 +553,10 @@ def export_mtr_csv(run_id: int):
 
 @app.get("/api/runs/{run_id}/export.json")
 def export_json(run_id: int):
-    return {"run": db.get_run(run_id), "results": db.results(run_id)}
+    run = db.get_run(run_id)
+    if not run:
+        raise HTTPException(404)
+    return {"run": run, "results": db.results(run_id)}
 
 
 def _already_running():
@@ -463,6 +569,18 @@ def _already_running():
         return False
 
 
+def _port_free():
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        s.bind((HOST, PORT))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
 def main():
     url = f"http://{HOST}:{PORT}"
     if sys.stdout is None:          # windowed .app: no console to print to
@@ -472,6 +590,12 @@ def main():
         if not os.environ.get("ISP_COMPARE_NO_BROWSER"):
             webbrowser.open(url)
         return
+    if not _port_free():
+        print(f"Port {PORT} is already used by another program, so ISP Compare cannot start.\n"
+              f"Close that program, or start ISP Compare with another port: set ISP_COMPARE_PORT=8089")
+        if paths.FROZEN and sys.stdin and sys.stdin.isatty():
+            input("Press Enter to close this window.")
+        sys.exit(1)
     db.init()
     print(f"ISP Compare is running on {url}  ({netplat.PLATFORM})")
     print(f"Results are saved in {paths.data_dir()}")
