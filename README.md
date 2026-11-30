@@ -13,8 +13,8 @@ Runs on **Windows, macOS and Android (Termux)**, plus Linux. No admin/root neede
 Quick link: [download folder](download/README.md) · [latest release](../../releases/latest)
 
 The `.exe` is **Windows-only** (Windows 10/11, 64-bit). It does not run on macOS, Linux or Android; there, run from source (see below).
-Get **ISP.Compare.exe** and `SHA256SUMS.txt` from the [latest Release](../../releases/latest). No Python needed.
-Verify before running: `certutil -hashfile ISP.Compare.exe SHA256` must match `SHA256SUMS.txt`.
+Get the **installer** (`ISP-Compare-Setup-<version>.exe`) or the **portable** exe (`ISP-Compare-<version>-portable.exe`) plus `SHA256SUMS.txt` from the [download page](download/README.md) or the [latest Release](../../releases/latest). No Python needed.
+Verify before running: `certutil -hashfile <file> SHA256` must match `SHA256SUMS.txt`.
 The exe is **not code-signed**, so SmartScreen may warn: *More info -> Run anyway*.
 Results are saved locally in `%LOCALAPPDATA%\ISP Compare\`; nothing is uploaded.
 This repository is published **read-only**: source is for reading and auditing; issues and pull requests are not accepted. Security reports: see `SECURITY.md`.
@@ -40,9 +40,9 @@ window, so they stop it with **Quit**. The app is unsigned: the first time, righ
 → Open (or run `xattr -dr com.apple.quarantine "ISP Compare.app"`). Data is saved in
 `~/Library/Application Support/ISP Compare/`.
 
-**Portable mode (Windows):** the exe needs no install. To also keep results next to it
-(USB stick, shared folder, no files left on the PC), create an empty file named
-`portable.txt` in the same folder as `ISP Compare.exe`. Results then go to `data\` beside the exe.
+**Portable vs installer (Windows):** the portable exe keeps results in `data\` beside it. The installer
+adds a Start Menu entry and uninstaller (per-user, no admin) and keeps results in `%LOCALAPPDATA%\ISP Compare\`.
+Build: `python build.py` then `ISCC installer\isp-compare.iss` (installer); `python build.py --portable` (portable).
 
 Rebuild the Windows exe after code changes with `python build.py` (same pip line, on Windows).
 Page loads use the user's installed Chrome or Edge. Analyze with Claude needs the `claude` CLI,

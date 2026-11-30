@@ -14,9 +14,13 @@ def data_dir():
         d = Path(os.environ["ISP_COMPARE_DATA"])
     elif not FROZEN:
         d = Path(__file__).resolve().parent / "data"
-    elif (Path(sys.executable).parent / "portable.txt").exists():
-        # portable mode: an empty portable.txt next to the exe keeps results
-        # in ./data beside it, so the app can run from a USB stick or shared folder
+    elif FROZEN and (
+        "portable" in Path(sys.executable).stem.lower()
+        or (Path(sys.executable).parent / "portable.txt").exists()
+    ):
+        # portable mode: the "ISP Compare Portable" build, or any build with an empty
+        # portable.txt next to it, keeps results in ./data beside the exe so it can
+        # run from a USB stick or shared folder and leave nothing on the PC
         d = Path(sys.executable).parent / "data"
     elif sys.platform == "win32":
         d = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / APP_NAME

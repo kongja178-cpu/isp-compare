@@ -1,7 +1,8 @@
 """Build the one-click app for the OS you run this on (PyInstaller can't cross-compile).
 
     pip install -r requirements.txt -r requirements-browser.txt pyinstaller
-    python build.py
+    python build.py             # standard exe (used by the installer; data in %LOCALAPPDATA%)
+    python build.py --portable  # "ISP Compare Portable.exe": data always beside the exe
 
 Windows -> dist/ISP Compare.exe   (one file; double-click, a console window shows it's running)
 macOS   -> dist/ISP Compare.app   (double-click; stop it with Quit in the dashboard)
@@ -17,7 +18,7 @@ SEP = os.pathsep
 
 args = [
     os.path.join(HERE, "app.py"),
-    "--name", "ISP Compare",
+    "--name", "ISP Compare Portable" if "--portable" in sys.argv else "ISP Compare",
     "--noconfirm", "--clean",
     "--distpath", os.path.join(HERE, "dist"),
     "--workpath", os.path.join(HERE, "build"),
