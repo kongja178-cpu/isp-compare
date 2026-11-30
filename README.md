@@ -9,6 +9,7 @@ Runs on **Windows, macOS and Android (Termux)**, plus Linux. No admin/root neede
 ![ISP Compare](docs/screenshot.png)
 
 ## Download (Windows)
+**Easy download:** see the [`download/`](download/) folder for direct links and checksums.
 Quick link: [download folder](download/README.md) · [latest release](../../releases/latest)
 
 The `.exe` is **Windows-only** (Windows 10/11, 64-bit). It does not run on macOS, Linux or Android; there, run from source (see below).

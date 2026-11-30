@@ -1,12 +1,24 @@
-# Download ISP Compare (Windows 10/11, 64-bit)
+# Download ISP Compare (Windows)
 
-The exe is published as a GitHub Release, not stored in the repository (it is ~80 MB).
+**Windows 10/11, 64-bit only.** On macOS/Linux/Android run it from source (see the main README).
 
-- **Direct download (always the latest):** https://github.com/kongja178-cpu/isp-compare/releases/latest/download/ISP.Compare.exe
-- **Release page, checksums and notes:** https://github.com/kongja178-cpu/isp-compare/releases/latest
+| File | What it is | Direct download |
+|---|---|---|
+| `ISP.Compare.exe` | One file, double-click to start (a console window opens and the dashboard opens in your browser) | [Download](https://github.com/kongja178-cpu/isp-compare/releases/latest/download/ISP.Compare.exe) |
+| `SHA256SUMS.txt` | Checksums to verify the file | [Download](https://github.com/kongja178-cpu/isp-compare/releases/latest/download/SHA256SUMS.txt) |
 
-Verify before running: `certutil -hashfile ISP.Compare.exe SHA256` must match `SHA256SUMS.txt` on the release page.
+All versions: [Releases](https://github.com/kongja178-cpu/isp-compare/releases).
 
-No install and no Python needed. The exe is not code-signed, so SmartScreen may warn: *More info -> Run anyway*.
+## Verify the file (recommended)
+```
+certutil -hashfile ISP.Compare.exe SHA256
+```
+The result must match `SHA256SUMS.txt`.
 
-**Portable mode:** put an empty file named `portable.txt` next to `ISP.Compare.exe` to keep results in a `data\` folder beside it.
+## Portable mode
+Create an empty file named `portable.txt` next to the exe to keep results in a `data` folder beside it (USB stick, shared folder). Otherwise results go to `%LOCALAPPDATA%\ISP Compare\`.
+
+## "Windows protected your PC" (SmartScreen)
+The exe is **not code-signed yet**, so Windows may warn. Click **More info -> Run anyway**, only for a file downloaded from this repository's Releases page and verified with the checksum.
+
+Page-load tests use your installed Chrome or Edge. Security reports: see [SECURITY.md](../SECURITY.md).
